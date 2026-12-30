@@ -212,6 +212,22 @@ describe('RNActionSheet', () => {
       ).toThrow('`cancelButtonIndex` (-1) is out of bounds');
     });
 
+    it('throws when cancelButtonIndex is NaN or non-integer', () => {
+      expect(() =>
+        showActionSheetWithOptions(
+          { options: ['A', 'B'], cancelButtonIndex: Number.NaN },
+          jest.fn()
+        )
+      ).toThrow('`cancelButtonIndex` (NaN) is out of bounds');
+
+      expect(() =>
+        showActionSheetWithOptions(
+          { options: ['A', 'B'], cancelButtonIndex: 0.5 },
+          jest.fn()
+        )
+      ).toThrow('`cancelButtonIndex` (0.5) is out of bounds');
+    });
+
     it('throws when destructiveButtonIndex scalar is out of bounds', () => {
       expect(() =>
         showActionSheetWithOptions(

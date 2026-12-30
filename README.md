@@ -104,9 +104,9 @@ Displays the action sheet and invokes the callback with the index of the selecte
 | `title`                  | `string`             | Title text shown above options                                     | Both     |
 | `message`                | `string`             | Message text shown below title                                     | Both     |
 | `tintColor`              | `string`             | Color applied to non-destructive option titles                     | Both     |
-| `userInterfaceStyle`     | `'light' \| 'dark'`  | Interface style override for iOS (`ActionSheetIOS`)               | iOS      |
-| `cancelButtonTintColor`  | `string`             | Specific tint color for the cancel button                          | iOS      |
-| `disabledButtonIndices`  | `number[]`           | Indices of buttons that should be disabled                         | iOS      |
+| `userInterfaceStyle`     | `'light' \| 'dark'`  | Interface style override (`'light'` or `'dark'`)                   | Both     |
+| `cancelButtonTintColor`  | `string`             | Specific tint color for the cancel button                          | Both     |
+| `disabledButtonIndices`  | `number[]`           | Indices of buttons that should be disabled                         | Both     |
 | `anchor`                 | `number`             | Node to anchor the sheet to (iPad popover)                         | iOS      |
 
 ## Platform Differences

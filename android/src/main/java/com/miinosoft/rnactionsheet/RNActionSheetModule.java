@@ -1,6 +1,8 @@
 package com.miinosoft.rnactionsheet;
 
 import android.app.Activity;
+import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -10,6 +12,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 
 import com.facebook.react.bridge.Callback;
 import com.facebook.react.bridge.ReactApplicationContext;
@@ -38,42 +41,94 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
 
     @ReactMethod
     public void showActionSheetWithOptions(ReadableMap options, final Callback onItemSelected) {
+        if (options == null) {
+            onItemSelected.invoke(-1);
+            return;
+        }
+
+        final int cancelButtonIndex = (options.hasKey("cancelButtonIndex")
+                && !options.isNull("cancelButtonIndex")
+                && options.getType("cancelButtonIndex") == ReadableType.Number)
+                ? options.getInt("cancelButtonIndex")
+                : -1;
+
         final Activity activity = getCurrentActivity();
 
-        if (activity == null) {
-            onItemSelected.invoke(-1);
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) {
+            onItemSelected.invoke(cancelButtonIndex);
             return;
         }
 
         final AtomicBoolean callbackInvoked = new AtomicBoolean(false);
 
-        final int cancelButtonIndex = options.hasKey("cancelButtonIndex")
-                ? options.getInt("cancelButtonIndex")
-                : -1;
+        // Determine Dark / Light mode (respect explicit userInterfaceStyle, else follow OS theme)
+        boolean systemDark = (activity.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        boolean hasExplicitStyle = false;
+        boolean isDark = systemDark;
+        if (options.hasKey("userInterfaceStyle") && !options.isNull("userInterfaceStyle")) {
+            String style = options.getString("userInterfaceStyle");
+            if ("dark".equalsIgnoreCase(style)) {
+                isDark = true;
+                hasExplicitStyle = true;
+            } else if ("light".equalsIgnoreCase(style)) {
+                isDark = false;
+                hasExplicitStyle = true;
+            }
+        }
 
-        // Resolve default theme text color for Dark / Light mode compatibility
-        TypedValue typedValue = new TypedValue();
-        int defaultTextColor = Color.BLACK;
-        if (activity.getTheme().resolveAttribute(android.R.attr.textColorPrimary, typedValue, true)) {
-            defaultTextColor = typedValue.data;
+        // Resolve default theme text & surface colors for Dark / Light mode compatibility
+        int defaultTextColor;
+        int secondaryTextColor;
+        int destructiveColor;
+        final int overrideBackgroundColor = isDark ? Color.parseColor("#1E1E1E") : Color.WHITE;
+
+        if (hasExplicitStyle) {
+            defaultTextColor = isDark ? Color.parseColor("#F5F5F5") : Color.parseColor("#1C1B1F");
+            secondaryTextColor = isDark ? Color.parseColor("#B0B0B0") : Color.parseColor("#5F6368");
+            destructiveColor = isDark ? Color.parseColor("#F2B8B5") : Color.parseColor("#B3261E");
+        } else {
+            defaultTextColor = resolveColorAttr(activity, android.R.attr.textColorPrimary);
+            if (defaultTextColor == 0) {
+                defaultTextColor = isDark ? Color.WHITE : Color.BLACK;
+            }
+            secondaryTextColor = resolveColorAttr(activity, android.R.attr.textColorSecondary);
+            if (secondaryTextColor == 0) {
+                secondaryTextColor = isDark ? Color.parseColor("#B0B0B0") : Color.parseColor("#5F6368");
+            }
+            // Destructive color: prefer ?attr/colorError from the Material/AppCompat theme
+            // using dynamic lookup to stay compatible with AGP non-transitive R classes.
+            int colorErrorAttr = activity.getResources().getIdentifier("colorError", "attr", activity.getPackageName());
+            destructiveColor = colorErrorAttr != 0 ? resolveColorAttr(activity, colorErrorAttr) : 0;
+            if (destructiveColor == 0) {
+                destructiveColor = isDark ? Color.parseColor("#F2B8B5") : Color.parseColor("#B3261E");
+            }
         }
 
         // Tint color if specified
         int tintColor = defaultTextColor;
-        if (options.hasKey("tintColor")) {
+        if (options.hasKey("tintColor") && !options.isNull("tintColor")) {
             try {
-                tintColor = Color.parseColor(options.getString("tintColor"));
+                String tintStr = options.getString("tintColor");
+                if (tintStr != null) {
+                    tintColor = Color.parseColor(tintStr);
+                }
             } catch (Exception ignored) {
                 tintColor = defaultTextColor;
             }
         }
 
-        // Destructive color: prefer ?attr/colorError from the Material theme
-        // so it respects the app's theme (including custom dark-mode palettes).
-        int destructiveColor = resolveColorAttr(activity, com.google.android.material.R.attr.colorError);
-        if (destructiveColor == 0) {
-            // Fallback if the host app does not use a Material theme
-            destructiveColor = Color.parseColor("#B00020");
+        // Cancel button tint color if specified
+        Integer cancelTintColor = null;
+        if (options.hasKey("cancelButtonTintColor") && !options.isNull("cancelButtonTintColor")) {
+            try {
+                String cancelTintStr = options.getString("cancelButtonTintColor");
+                if (cancelTintStr != null) {
+                    cancelTintColor = Color.parseColor(cancelTintStr);
+                }
+            } catch (Exception ignored) {
+                cancelTintColor = null;
+            }
         }
 
         // Ripple selectable background resource ID
@@ -83,18 +138,30 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
             selectableBackgroundResId = rippleValue.resourceId;
         }
 
+        final boolean applyExplicitTheme = hasExplicitStyle;
         final int resolvedSelectableBackgroundResId = selectableBackgroundResId;
+        final int resolvedTitleColor = defaultTextColor;
+        final int resolvedMessageColor = secondaryTextColor;
         final int resolvedTextColor = tintColor;
+        final Integer resolvedCancelTintColor = cancelTintColor;
         final int resolvedDestructiveColor = destructiveColor;
         final int dividerColor = (defaultTextColor & 0x00FFFFFF) | 0x1F000000;
 
         activity.runOnUiThread(() -> {
+            if (activity.isFinishing() || activity.isDestroyed()) {
+                if (callbackInvoked.compareAndSet(false, true)) {
+                    onItemSelected.invoke(cancelButtonIndex);
+                }
+                return;
+            }
+
             BottomSheetDialog bottomSheetDialog = new BottomSheetDialog(activity);
             View bottomSheetView = LayoutInflater.from(activity).inflate(R.layout.bottom_sheet_layout, null);
 
             // Title
             TextView titleView = bottomSheetView.findViewById(R.id.bottom_sheet_title);
-            if (options.hasKey("title") && options.getString("title") != null) {
+            titleView.setTextColor(resolvedTitleColor);
+            if (options.hasKey("title") && !options.isNull("title") && options.getString("title") != null) {
                 titleView.setText(options.getString("title"));
                 titleView.setVisibility(View.VISIBLE);
             } else {
@@ -103,7 +170,8 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
 
             // Message
             TextView messageView = bottomSheetView.findViewById(R.id.bottom_sheet_message);
-            if (options.hasKey("message") && options.getString("message") != null) {
+            messageView.setTextColor(resolvedMessageColor);
+            if (options.hasKey("message") && !options.isNull("message") && options.getString("message") != null) {
                 messageView.setText(options.getString("message"));
                 messageView.setVisibility(View.VISIBLE);
             } else {
@@ -112,12 +180,12 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
 
             // Options list
             LinearLayout itemsContainer = bottomSheetView.findViewById(R.id.items_container);
-            if (options.hasKey("options") && options.getArray("options") != null) {
+            if (options.hasKey("options") && !options.isNull("options") && options.getArray("options") != null) {
                 ReadableArray optionsArray = options.getArray("options");
                 int size = optionsArray.size();
 
                 for (int i = 0; i < size; i++) {
-                    String optionText = optionsArray.getString(i);
+                    String optionText = optionsArray.isNull(i) ? "" : optionsArray.getString(i);
                     final int index = i;
 
                     boolean isDisabled = isDisabledIndex(options, i);
@@ -144,10 +212,11 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
                     } else if (isDestructiveIndex(options, i)) {
                         textView.setTextColor(resolvedDestructiveColor);
                     } else if (isCancel) {
-                        // Cancel button: slightly dimmed to hint it closes the sheet
-                        int cancelColor = (resolvedTextColor & 0x00FFFFFF) | 0xB3000000;
+                        // Cancel button: explicit tint if provided, else slightly dimmed
+                        int cancelColor = resolvedCancelTintColor != null
+                                ? resolvedCancelTintColor
+                                : (resolvedTextColor & 0x00FFFFFF) | 0xB3000000;
                         textView.setTextColor(cancelColor);
-                        textView.setTextSize(16);
                     } else {
                         textView.setTextColor(resolvedTextColor);
                     }
@@ -175,7 +244,7 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
                         View divider = new View(activity);
                         LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT,
-                                dpToPx(1)  // was: 1 (pixel) → now: 1dp
+                                dpToPx(1)
                         );
                         dividerParams.setMargins(dpToPx(16), 0, dpToPx(16), 0);
                         divider.setLayoutParams(dividerParams);
@@ -199,12 +268,24 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
             });
 
             bottomSheetDialog.setContentView(bottomSheetView);
+            if (applyExplicitTheme) {
+                bottomSheetDialog.setOnShowListener(dialog -> {
+                    int sheetId = activity.getResources().getIdentifier(
+                            "design_bottom_sheet", "id", activity.getPackageName());
+                    View sheet = sheetId != 0 ? bottomSheetDialog.findViewById(sheetId) : null;
+                    if (sheet != null && sheet.getBackground() != null) {
+                        sheet.setBackgroundTintList(ColorStateList.valueOf(overrideBackgroundColor));
+                    } else {
+                        bottomSheetView.setBackgroundColor(overrideBackgroundColor);
+                    }
+                });
+            }
             bottomSheetDialog.show();
         });
     }
 
     private boolean isDestructiveIndex(ReadableMap options, int index) {
-        if (!options.hasKey("destructiveButtonIndex")) {
+        if (!options.hasKey("destructiveButtonIndex") || options.isNull("destructiveButtonIndex")) {
             return false;
         }
         ReadableType type = options.getType("destructiveButtonIndex");
@@ -214,7 +295,7 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
             ReadableArray array = options.getArray("destructiveButtonIndex");
             if (array != null) {
                 for (int i = 0; i < array.size(); i++) {
-                    if (array.getInt(i) == index) {
+                    if (array.getType(i) == ReadableType.Number && array.getInt(i) == index) {
                         return true;
                     }
                 }
@@ -224,13 +305,13 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
     }
 
     private boolean isDisabledIndex(ReadableMap options, int index) {
-        if (!options.hasKey("disabledButtonIndices")) {
+        if (!options.hasKey("disabledButtonIndices") || options.isNull("disabledButtonIndices")) {
             return false;
         }
         ReadableArray array = options.getArray("disabledButtonIndices");
         if (array != null) {
             for (int i = 0; i < array.size(); i++) {
-                if (array.getInt(i) == index) {
+                if (array.getType(i) == ReadableType.Number && array.getInt(i) == index) {
                     return true;
                 }
             }
@@ -249,11 +330,17 @@ public class RNActionSheetModule extends ReactContextBaseJavaModule {
                     && tv.type <= TypedValue.TYPE_LAST_COLOR_INT) {
                 return tv.data;
             }
-            // The attribute points to a color resource reference
-            try {
-                return activity.getResources().getColor(tv.resourceId, activity.getTheme());
-            } catch (Exception ignored) {
-                return 0;
+            // The attribute points to a color or ColorStateList resource reference
+            if (tv.resourceId != 0) {
+                try {
+                    ColorStateList csl = ContextCompat.getColorStateList(activity, tv.resourceId);
+                    if (csl != null) {
+                        return csl.getDefaultColor();
+                    }
+                    return ContextCompat.getColor(activity, tv.resourceId);
+                } catch (Exception ignored) {
+                    return 0;
+                }
             }
         }
         return 0;

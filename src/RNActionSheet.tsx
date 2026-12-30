@@ -79,7 +79,9 @@ function validateOptions(options: ActionSheetOptions): void {
 
   if (
     options.cancelButtonIndex !== undefined &&
-    (options.cancelButtonIndex < 0 || options.cancelButtonIndex >= len)
+    (!Number.isInteger(options.cancelButtonIndex) ||
+      options.cancelButtonIndex < 0 ||
+      options.cancelButtonIndex >= len)
   ) {
     throw new Error(
       `[RNActionSheet] \`cancelButtonIndex\` (${options.cancelButtonIndex}) is out of bounds for options array of length ${len}.`
@@ -90,7 +92,7 @@ function validateOptions(options: ActionSheetOptions): void {
   if (destructive !== undefined) {
     const indices = Array.isArray(destructive) ? destructive : [destructive];
     for (const idx of indices) {
-      if (idx < 0 || idx >= len) {
+      if (!Number.isInteger(idx) || idx < 0 || idx >= len) {
         throw new Error(
           `[RNActionSheet] \`destructiveButtonIndex\` value ${idx} is out of bounds for options array of length ${len}.`
         );
@@ -100,7 +102,7 @@ function validateOptions(options: ActionSheetOptions): void {
 
   if (options.disabledButtonIndices !== undefined) {
     for (const idx of options.disabledButtonIndices) {
-      if (idx < 0 || idx >= len) {
+      if (!Number.isInteger(idx) || idx < 0 || idx >= len) {
         throw new Error(
           `[RNActionSheet] \`disabledButtonIndices\` value ${idx} is out of bounds for options array of length ${len}.`
         );
