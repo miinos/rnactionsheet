@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-30
+
+### Added
+- `userInterfaceStyle` (`'light' | 'dark'`) support on Android with explicit palette and bottom sheet background tinting
+- `cancelButtonTintColor` support on Android
+
+### Fixed
+- Resolved `colorError` attribute dynamically via `getIdentifier` for compatibility with AGP non-transitive R classes
+- Fixed `textColorPrimary` and `textColorSecondary` resolution on Android to properly handle `ColorStateList` theme resources via `ContextCompat`
+- Guarded `ReadableMap` reads with `!isNull(...)` and type checks to prevent crashes when `undefined`/`null` values are passed from JS
+- Guarded `BottomSheetDialog.show()` against finishing or destroyed activities to prevent `WindowManager$BadTokenException` crashes
+- Guarded `setBackgroundTintList` when the bottom sheet background drawable is `null`, falling back to `setBackgroundColor`
+- Wrapped AGP `classpath` in `android/build.gradle` with `if (project == rootProject)` to prevent AGP version conflicts in host apps
+- Updated JS option index validation to reject `NaN` and non-integer numbers
+
 ## [1.0.1] - 2026-09-20
 
 ### Fixed
